@@ -7,7 +7,7 @@ from tqdm import tqdm
 from dotenv import load_dotenv
 from openai import OpenAI
 
-# Add project root to sys.path so 'src' can be imported
+# Add project root to sys.path so 'src' can be imported -- NOT USED
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)

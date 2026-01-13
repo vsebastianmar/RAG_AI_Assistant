@@ -1,6 +1,7 @@
 import supabase
 import os
 from dotenv import load_dotenv
+import time
 import psycopg
 import hashlib
 import shutil
@@ -11,12 +12,21 @@ import glob
 class DatabaseOperator():
     def __init__(self, url: str, key: str, path: str | None = None):
         load_dotenv()
-        self.conn = psycopg.connect(os.getenv("DATABASE_URL"))
+        self.dsn = os.getenv("DATABASE_URL")  # ----- nuevo
+        self.conn = psycopg.connect(self.dsn)
         self.client = supabase.create_client(url, key)
         self.bucket = "pdfs"
-        
+
         # self.data_dir = path
         self.pdf_files = self._get_pdf_files()
+
+    # -------- nuevo
+    def ensure_conn(self):
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        except psycopg.OperationalError:
+            self.conn = psycopg.connect(self.dsn)
     
     
     def download_from_supabase(self, file_name, temp_dir="./temp_pdfs"):  
@@ -59,6 +69,7 @@ class DatabaseOperator():
         """Check Existing / Duplicates
         Verifies if an existent document already has this hash """
 
+        self.ensure_conn()  # --- nuevo
         with self.conn.cursor() as cur:
             cur.execute("SELECT id, file_name FROM documents WHERE content_hash = %s", (content_hash,))
             return cur.fetchone()
@@ -97,6 +108,7 @@ class DatabaseOperator():
         Filename Similarity: using pg_trm with 0.5 similarity in the filename
         Returns (doc_id, file_name, similarity) of the most similar.
         """
+        self.ensure_conn() # ----- nuevo
         with self.conn.cursor() as cur:
             cur.execute("""
                 SELECT 
@@ -113,13 +125,14 @@ class DatabaseOperator():
             for doc_id, old_name, sim_emb, sim_fname in cur.fetchall():
                 if sim_emb >= threshold and sim_fname > 0.5:
                     return (doc_id, old_name, sim_emb)  # (id, file_name, similarity)
-        
+            
             return None
         
     
     def delete_document_cascade(self, doc_id, file_name=None, should_archive = False):
         """ Deletes document and all its associated chunks/embeddings"""
         
+        self.ensure_conn()  # --- nuevo
         with self.conn.cursor() as cur:
             # 1st delete chunk_embeddings
             cur.execute("""
@@ -144,6 +157,7 @@ class DatabaseOperator():
     def upsert_document(self, file_name, body, content_hash, embedding_avg, pdf_url):
         '''Insert doc in table 'documents' and return doc ID'''
 
+        self.ensure_conn()  # --- nuevo
         with self.conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO documents (file_name, body, content_hash, embedding_avg, pdf_url)
@@ -158,6 +172,7 @@ class DatabaseOperator():
     def upsert_chunk(self, document_id, idx, content, page_number):
         '''Insert chunk in table 'chunks' and return chink ID'''
 
+        self.ensure_conn()  # --- nuevo
         with self.conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO chunks (document_id, chunk_idx, body, page_number)
@@ -172,6 +187,7 @@ class DatabaseOperator():
     def insert_chunk_embedding(self, chunk_id, embedding):
         '''Insert a chunk embedding in table 'chunk_embeddings'''
 
+        self.ensure_conn()  # --- nuevo
         with self.conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO chunk_embeddings (chunk_id, embedding)

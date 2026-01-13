@@ -26,18 +26,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Query Format
+# QUERY FORMAT (defines the body of the POST /ask method)
 class Ask(BaseModel):
-    user_id: str | None = None
+    user_id: str | None = None # Anonymous if None
     role: str = "analyst"
-    query: str
+    query: str  # User question/prompt
     product_version: str | None = None
     time_budget: int | None = 30
     level: int | None = 2
-    selected_topic_name: str | None = None
-    backend: str | None = "cloud"  # "cloud" (OpenAI) o "local" (LM Studio + RAG local)
+    selected_topic_name: str | None = None  # Allows to force a topic if search_kb asks to choose
+    backend: str | None = "cloud"  # Mode Selector: "cloud" (OpenAI) o "local" (LM Studio + RAG local)
 
-
+# Feedback Model
 class FeedbackRequest(BaseModel):
     user_id: str | None = None
     session_id: str | None = None
@@ -49,7 +49,7 @@ class FeedbackRequest(BaseModel):
     citations: list | None = None
     retrieved_passages: list | None = None
 
-# LLM instructions
+# LLM instructions (for both backend modes)
 SYSTEM = (
     "You are a Training Agent for a pipeline system."
     "Respond briefly (≤ 180 words) in clear steps."
@@ -66,10 +66,11 @@ SYSTEM_LOCAL = (
     "Sé claro y preciso, explica todo al detalle (máximo 300 palabras) y usa [n] para citar los fragmentos que utilices."
 )
 
+# Build prompt from User query and Retrieved Passages by the RAG
 def build_local_user_prompt(query: str, passages: list[dict]) -> str:
     ctx = "\n\n".join(
         [f"[{i+1}] {p['snippet']}" for i, p in enumerate(passages)]
-    )
+    ) # Join text snippets enumerating them
 
     instructions = """
 Mandatory rules:
@@ -225,17 +226,6 @@ def ask(req: Ask):
         "adaptive_stats": stats # para debug (opcional)
         }
 
-class FeedbackRequest(BaseModel):
-    user_id: str | None = None
-    session_id: str | None = None
-    query: str
-    answer: str
-    rating: int  # 1 = thumbs up, -1 = thumbs down
-    feedback_type: str | None = "overall"
-    comment: str | None = None
-    citations: list | None = None
-    retrieved_passages: list | None = None
-
 # Añade este endpoint después de /ask
 @app.post("/feedback")
 def submit_feedback(req: FeedbackRequest):
@@ -258,7 +248,7 @@ def submit_feedback(req: FeedbackRequest):
         except Exception as e:
             print(f"Warning: Could not generate embedding: {e}")
 
-        query_embedding = embedding_response.data[0].embedding
+        # query_embedding = embedding_response.data[0].embedding
         data = {
             "user_id": req.user_id or "anonymous",
             "session_id": req.session_id,
@@ -278,12 +268,12 @@ def submit_feedback(req: FeedbackRequest):
         if not result.data:
             return {
                 "status": "warning",
-                "message": "Feedback no guardado - verifica RLS policies"
+                "message": "Feedback not saved - verify RLS policies"
             }
         
         return {
             "status": "success",
-            "message": "Feedback guardado correctamente",
+            "message": "Feedback successfully saved",
             "feedback_id": result.data[0]["id"]
         }
     except Exception as e:
@@ -336,7 +326,7 @@ def adaptive_status():
         )
         stats = adaptive_selector.get_feedback_stats()
         
-        # Obtener ejemplos más usados
+        # Obtener últimos 5 ejemplos positivos
         recent_positive = supabase.table("feedback")\
             .select("query")\
             .eq("rating", 1)\
